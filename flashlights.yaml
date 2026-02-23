@@ -1,0 +1,143 @@
+mode: restart
+
+blueprint:
+  domain: script
+  name: Blink some lights
+  description: >-
+    Flash the selected lights from either the current or off state then return to
+    the original lighting scene.
+    
+  source_url: https://community.home-assistant.io/t/flashing-lights-script/827417/21?u=igorsantos07
+
+  input:
+    light_entities:
+      name: 💡 Light entities
+      description: Select which lights to flash
+      selector:
+        entity:
+          multiple: true
+          domain: light
+      
+    flash_lights_color:
+      selector:
+        color_rgb: {}
+      name: 🎨 Lights color
+      description: What color should the lights flash?
+      default:
+        - 0
+        - 0
+        - 0
+      
+    flash_brightness:
+      selector:
+        number:
+          min: 0.5
+          max: 100
+          step: 0.5
+      name: 🌞 Final brightness
+      description: How bright should the flash be?
+      default: 90
+      
+    flash_lights_count:
+      selector:
+        number:
+          min: 1
+          max: 50
+          step: 1
+      default: 10
+      name: 🔆 Blinking count
+      description: How many times should the lights flash?
+      
+    flash_duration:
+      selector:
+        number:
+          min: 0.1
+          max: 5
+          step: 0.1
+      default: 1
+      name: ⏱️ Flash duration
+      description: How many seconds between flashes?
+      
+    flash_from_off:
+      selector:
+        boolean: {}
+      name: 🌙 Flash from off
+      description: Should the lights turn off between flashes, or flash from the original state?
+      default: true
+      
+    transition_length:
+      selector:
+        number:
+          min: 0
+          max: 5
+          step: 0.1
+      name: 🔁 Transition time
+      description: How many seconds between the off/original state and the final brightness?
+      default: 0.3
+      
+
+sequence:
+  - alias: Save a restore point for the selected lights
+    action: scene.create
+    metadata: {}
+    data:
+      scene_id: flash_restore_state
+      snapshot_entities: !input light_entities
+      
+  - alias: Flash the lights the selected number of times
+    repeat:
+      count: !input flash_lights_count
+      sequence:
+        - alias: Flash the selected light a chosen color and brightness
+          action: light.turn_on
+          metadata: {}
+          data:
+            rgb_color: !input flash_lights_color
+            brightness_pct: !input flash_brightness
+            transition: !input transition_length
+          target:
+            entity_id: !input light_entities
+        - alias: The selected delay between flashes
+          delay: !input flash_duration
+        - alias: Flash from off or the original state of the lights
+          choose:
+            - conditions:
+                - condition: template
+                  value_template: !input flash_from_off
+                  alias: Flashing the lights from an off state was requested
+              sequence:
+                - action: light.turn_off
+                  metadata: {}
+                  data:
+                    transition: !input transition_length
+                  target:
+                    entity_id: !input light_entities
+                  alias: Turn off the selected lights
+            - conditions:
+                - condition: template
+                  value_template: "{{ not flash_from_off }}"
+                  alias: Flashing the lights from the original state was requested
+              sequence:
+                - action: scene.turn_on
+                  metadata: {}
+                  data: {}
+                  target:
+                    entity_id: scene.flash_restore_state
+                  alias: Restore the original state of the lights
+        - delay: !input flash_duration 
+          alias: The selected delay between flashes
+          
+  - alias: Restore the original state of the lights
+    action: scene.turn_on
+    metadata: {}
+    data: {}
+    target:
+      entity_id: scene.flash_restore_state
+      
+    
+  - alias: Delete the saved light scene
+    action: scene.delete
+    metadata: {}
+    data: {}
+    target:
+      entity_id: scene.flash_restore_state
